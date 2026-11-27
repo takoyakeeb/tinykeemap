@@ -3,7 +3,8 @@
 - 状態: **Draft v1**(`proto=1`)
 - 対象: ブラウザ(WebSerial)⇔ RP2040-Zero 搭載キーボード(takoyaki8 ほか takoyakeeb シリーズ)
 - この文書を仕様の正とする。ファーム側・ツール側はこれに従って実装する。
-- takoyaki8 のファーム 0.5.0 で、この文書の内容を実機で確認している。
+- takoyaki8 のファーム 0.6.0 で、この文書の内容を実機で確認している(takoyaki0 用のビルドも、takoyaki8 の基板で確認)。
+- ファーム 0.5.0 までは、`LAYOUT` と、`INFO` の `layout` に対応していない。ツールは、`INFO` に `layout=1` がないときは、`LAYOUT` を送らない(§3)。
 - 古いファーム(0.4.x)は、`CFG`、`INFO` の新しい項目(`cfg`・`lname`・`saved`)、次・前のレイヤーの keycode に対応していない。ツールは、`INFO` に `cfg=1` がないときは、設定の機能を使わない(§3)。
 
 ## 1. 基本方針
@@ -92,7 +93,7 @@ keycode は 16bit。QMK の現行の値(2022-11-26 以降、keycodes 0.0.1 以�
 
 | コマンド | 説明 | 成功時の応答 |
 |---|---|---|
-| `INFO` | デバイス情報を取得 | `OK name=takoyaki8 proto=1 fw=0.5.0 keys=8 rows=2 cols=4 layers=4 cfg=1 lname=5 saved=1` |
+| `INFO` | デバイス情報を取得 | `OK name=takoyaki8 proto=1 fw=0.6.0 keys=8 rows=2 cols=4 layers=4 cfg=1 lname=5 layout=1 saved=1` |
 | `GET <layer> <index>` | 1キーの keycode を読む | `OK 0x0004` |
 | `SET <layer> <index> <keycode>` | 1キーを書き換える(**RAMのみ**) | `OK` |
 | `DUMP <layer>` | 指定レイヤーの全キーを index 順に取得 | `OK 0x0004 0x0005 ...`(`keys` 個) |
@@ -102,8 +103,11 @@ keycode は 16bit。QMK の現行の値(2022-11-26 以降、keycodes 0.0.1 以�
 | `SAVE` | 現在のキーマップと設定を Flash に保存(変わったほうだけ書く) | `OK` |
 | `LOAD` | 起動したときと同じ状態に戻す。キーマップと設定を Flash から読み直す(未保存の変更は破棄。TG / TO の状態も解除する。下記「レイヤーの動き」) | `OK` |
 | `RESET` | 初期キーマップに戻す(キーマップだけ。設定は戻さない。RAMのみ。Flashは `SAVE` するまで変わらない。TG / TO の状態も解除する) | `OK` |
+| `LAYOUT` | キーの並び(位置と大きさ)を取得(下記「LAYOUT の応答」) | `OK [["0,0","0,1","0,2","0,3"],["1,0","1,1","1,2","1,3"]]` |
 
 `CFG` は、`INFO` に `cfg=1` があるファームだけが対応する。`cfg` がないファームでは、`CFG` は `ERR BADCMD` になる。ツールは、`cfg=1` がなければ、設定の機能を使わない。
+
+`LAYOUT` は、`INFO` に `layout=1` があるファームだけが対応する(キーの並びを返す)。ツールは、`layout=1` がなければ `LAYOUT` を送らない。`LAYOUT` を知らないファーム(0.5.0 まで)に送ると `ERR BADCMD` になるので、ツールはそれも「キーの並びなし」として扱う。
 
 ### INFO の応答
 
@@ -119,6 +123,7 @@ keycode は 16bit。QMK の現行の値(2022-11-26 以降、keycodes 0.0.1 以�
 | `layers` | レイヤー数 |
 | `cfg` | 設定(`CFG` コマンド)に対応しているとき `1`。なければ、対応していない |
 | `lname` | レイヤー名(設定の `lname<n>`)の最大の文字数。`cfg=1` のときだけある |
+| `layout` | キーの並び(`LAYOUT` コマンド)があるとき `1`。なければ、キーの並びを持っていない |
 | `saved` | `1` = 電源を入れ直しても、キーマップも設定も、いまと同じ。`0` = 保存していない変更がある(下記) |
 
 `saved` は、ファームが、`INFO` を受けるたびに、いまの RAM のキーマップと設定を、「起動時に使われるもの」と比べて決める。
@@ -129,6 +134,28 @@ keycode は 16bit。QMK の現行の値(2022-11-26 以降、keycodes 0.0.1 以�
 - `SAVE` が成功したあと、`LOAD` が成功したあと、起動した直後は、`1`。
 - Flash が空の新品でも、RAM が初期値のままなら `1`。
 - `SAVE` が `ERR` を返したときは、`SAVE` した内容のうち書けなかったほうが残るので、`0` のままになることがある。
+
+### LAYOUT の応答
+
+`OK` のあとに、キーの並びを、KLE(keyboard-layout-editor.com)の JSON を1行にしたもので返す。ツールが画面にキーの絵を描くためだけのもので、キー入力の動きには関係しない。
+
+- 中身は、KLE の「Download JSON」と同じ形の配列。ただし、改行と空白を入れない。文字は ASCII だけ。
+- 載せるのは、キーの位置と大きさ(`x`・`y`・`w`・`h`)と、キーの文字だけ。回転(`r`・`rx`・`ry`)、色・文字の大きさなどの装飾は、入れない(ツールは、回転は警告して回転なしで並べ、装飾は読み飛ばす)。
+- キーの文字には「行,列」を書く(例: `"1,3"`)。ツールは、`index = 行 × cols + 列` に対応づける。範囲外(`rows`・`cols`・`keys` に収まらない)や重なりがあれば、ツールはその並びを使わない。
+- 文字が「行,列」でないキーがあるとき、ツールは、書いてある順番を index とする(キーの数が `keys` と同じときだけ)。ファームは、「行,列」を書くことを基本にする。
+- 幅・高さが 1u でないキーだけ、前に `{"w":1.5}` のように書く(KLE と同じ)。
+- `INFO` に `layout=1` がないファームは、キーの並びを持っていない。`layout=1` のないファームに `LAYOUT` を送ったときは、`OK`(データなし)か、`LAYOUT` を知らないファームでは `ERR BADCMD` になる。ツールは、どちらも「キーの並びなし」として扱う。
+- 引数を付けると、`ERR BADARG usage: LAYOUT`。
+- 応答の1行は、ほかのコマンドより長くなることがある(キーが多い機種では、数千文字)。ホストは、1行の長さを短く決め打ちしない。takoyaki8 は 56 文字。
+
+ツールがキーの並びを選ぶ順番(tinykeemap の場合。通信の取り決めではなく、参考):
+
+1. 利用者がファイルから読み込んだ KLE(ブラウザに覚えておいたもの)
+2. ファームの `LAYOUT`
+3. ツールが持っている機種の定義(`layouts/<機種名>.json`。`LAYOUT` のない古いファーム用)
+4. どれもなければ、`rows` × `cols` の格子
+
+使えない並び(読めない、キーの数が合わない など)は、警告を出して、次の候補に進む。
 
 ### エラーコード
 
@@ -143,7 +170,7 @@ keycode は 16bit。QMK の現行の値(2022-11-26 以降、keycodes 0.0.1 以�
 
 `ERR` のコードのあとのメッセージは人間向けの参考情報で、文言は保証しない。ホストはコード(`BADCMD` など)だけで判断する。メッセージの例:
 
-- `BADARG`: `usage: SET <layer> <index> <keycode>`(使い方の表示)/ `undefined keycode` / `unknown name`(`CFG` の名前が不明)/ `bad value`(`CFG SET` の値が使えない)
+- `BADARG`: `usage: SET <layer> <index> <keycode>`(使い方の表示)/ `usage: LAYOUT` / `undefined keycode` / `unknown name`(`CFG` の名前が不明)/ `bad value`(`CFG SET` の値が使えない)
 - `FLASH`(キーマップ): `erase failed` / `write failed` / `verify failed` など
 - `FLASH`(設定): `FLASH cfg ` のあとに、`erase failed` / `write failed` / `too large` / `verify failed: ...` など(設定の保存のときだけ、`cfg` が付く)
 
@@ -316,7 +343,7 @@ keycode の種類が増えても、配列の並びが変わらない限り、フ
 
 ```
 > INFO
-< OK name=takoyaki8 proto=1 fw=0.5.0 keys=8 rows=2 cols=4 layers=4 cfg=1 lname=5 saved=1
+< OK name=takoyaki8 proto=1 fw=0.6.0 keys=8 rows=2 cols=4 layers=4 cfg=1 lname=5 layout=1 saved=1
 > DUMP 0
 < OK 0x5201 0x0A2B 0x082B 0x0151 0x0044 0x0150 0x014F 0x0152
 > SET 0 0 0x001D
@@ -324,7 +351,7 @@ keycode の種類が増えても、配列の並びが変わらない限り、フ
 > GET 0 0
 < OK 0x001D
 > INFO
-< OK name=takoyaki8 proto=1 fw=0.5.0 keys=8 rows=2 cols=4 layers=4 cfg=1 lname=5 saved=0
+< OK name=takoyaki8 proto=1 fw=0.6.0 keys=8 rows=2 cols=4 layers=4 cfg=1 lname=5 layout=1 saved=0
 > SAVE
 < OK
 > SET 4 0 0x0004
@@ -387,6 +414,15 @@ keycode の種類が増えても、配列の並びが変わらない限り、フ
 ```
 
 `CFG SET led`(値なし)は、`led` を初期値(80)に戻す。`mac`(小文字)はレイヤー名に使えない。
+
+キーの並び(`INFO` に `layout=1` があるファームの場合):
+
+```
+> LAYOUT
+< OK [["0,0","0,1","0,2","0,3"],["1,0","1,1","1,2","1,3"]]
+> LAYOUT 1
+< ERR BADARG usage: LAYOUT
+```
 
 ## 7. 今後の検討事項
 
