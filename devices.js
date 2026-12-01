@@ -1,14 +1,16 @@
 // tinykeemap: 機種定義(キーの位置と幅、既定のレイヤー名)
 //
 // ・キーの配置は、KLE(keyboard-layout-editor.com)の JSON の形。
-//   KLE の「Download JSON」で保存した内容を、そのまま layouts/ に置ける。
-// ・キーの配置(KLE の JSON)は、layouts/<機種名>.json に置く(fetchLayoutFile)。ここには、既定のレイヤー名だけを書く。
+//   KLE の「Download JSON」で保存した内容を、そのまま「配列を読み込む…」で使える。
+// ・キーの配置(KLE の JSON)は、ファームの LAYOUT コマンドから受け取る(fw 0.6.0 から。INFO に layout=1)。
+//   LAYOUT のない古いファーム(fw 0.5.0 まで)のために、layouts/<機種名>.json も読む(fetchLayoutFile)。新しい機種のファイルは、layouts/ に足さない。
+//   ここには、既定のレイヤー名だけを書く。
 // ・機種は、INFO の name で探す(大文字小文字は区別しない)。配置がない機種は、行×列の格子で表示する。
 // ・キーの文字(KLE のキーの左上の文字)に「行,列」を書くと、index = 行 × 列数 + 列 に対応づける(VIA と同じ方式)。
 //   文字がなければ、ファイルに書いてある順番を index とする(キー数が INFO の keys と同じときだけ)。
 // ・読むのは、位置(x, y)と大きさ(w, h)だけ。色・文字の大きさなどは読み飛ばす。
 // ・回転(r, rx, ry)は未対応(警告を出して、回転なしで並べる)。L字型のキーは、長方形として扱う。
-// ・デバイスとの通信(docs/protocol.md)には、まったく関係しない。表示のためだけの定義。
+// ・ここの関数は、通信をしない(LAYOUT を送るのは app.js の loadAll)。キーの並びは、表示のためだけに使う。
 
 "use strict";
 
@@ -31,6 +33,12 @@ function findDeviceDef(name) {
 //   機種名は、小文字にして、英数字・-・_ だけを使う(それ以外の文字があれば探さない)
 //   結果は、このページを閉じるまで覚える(なかったことも覚える)
 const layoutFileCache = {};
+
+// layouts/ のファイルの場所(表示用)。機種名が使えない文字を含むときは null
+function layoutFilePath(name) {
+  const id = String(name).toLowerCase();
+  return /^[a-z0-9_-]+$/.test(id) ? "layouts/" + id + ".json" : null;
+}
 
 async function fetchLayoutFile(name) {
   const id = String(name).toLowerCase();
@@ -139,13 +147,25 @@ function checkKle(kle, info) {
   return { ok: true, warnings: parsed.warnings };
 }
 
-// 接続したデバイスの配列を決める。def は findDeviceDef の結果(なければ null)
-//   custom は、ファイルから読み込んだ配列({ kle, fileName }。なければ null)。使う順番: custom → def → 格子
-//   戻り値: { source: "matrix" | "order" | "grid", origin: "custom" | "builtin" | "grid", originLabel: 文,
+// キーの並びの出どころの名前(警告の文に使う)
+const ORIGIN_NAMES = {
+  custom: "読み込んだ配列",
+  firmware: "ファームのキーの並び(LAYOUT)",
+  file: "layouts/ の配列",
+  grid: "行×列の格子",
+};
+
+// 接続したデバイスのキーの並びを決める。def は findDeviceDef の結果(なければ null。レイヤー名だけに使う)
+//   candidates は、キーの並びの候補の一覧。上から順に試し、最初に使えたものを使う。どれも使えなければ格子。
+//     候補: { origin: "custom" | "firmware" | "file", label: 文(ファイル名など), kle: KLE の配列 | null, error: 文 | null }
+//     kle が null の候補は、中身を手に入れられなかった候補(error に理由)。試したうえで「使えない」とする
+//   並べる順番(loadAll): 読み込んだ配列 → ファームの LAYOUT → layouts/<機種名>.json
+//   戻り値: { source: "matrix" | "order" | "grid", origin: "custom" | "firmware" | "file" | "grid", originLabel: 文,
 //            layout: [{ x, y, w, h } | null], layerNames: [文字列],
 //            width, height(全体の大きさ。u), warnings: [文] }
 //   layout は index 順。null は、その index に対応するキーがない(画面には出さない)
-function resolveLayout(info, def, custom) {
+//   warnings: 使った候補より前に、使えなかった候補があれば、「X を使えないため、Y で表示します: 理由」を1つずつ
+function resolveLayout(info, def, candidates) {
   const warnings = [];
   const layerNames = [];
   for (let i = 0; i < info.layers; i++) {
@@ -155,26 +175,27 @@ function resolveLayout(info, def, custom) {
   let origin = "grid";
   let originLabel = "";
   let layout = null;
-  const tries = [];
-  if (custom && custom.kle) tries.push({ kle: custom.kle, origin: "custom", label: custom.fileName || "" });
-  if (def && def.kle) tries.push({ kle: def.kle, origin: "builtin", label: "" });
-  for (const t of tries) {
-    const parsed = parseKle(t.kle);
-    const mapped = mapKeysToIndex(parsed.keys, info);
+  const failed = []; // 使えなかった候補 { origin, reason }
+  for (const c of candidates || []) {
+    if (!c.kle) {
+      failed.push({ origin: c.origin, reason: c.error || "中身がありません" });
+      continue;
+    }
+    const parsed = parseKle(c.kle);
+    const mapped = parsed.keys.length > 0 ? mapKeysToIndex(parsed.keys, info) : { reason: parsed.warnings[0] || "KLE にキーがありません" };
     if (mapped.layout) {
       warnings.push(...parsed.warnings);
       layout = mapped.layout;
       source = mapped.mode;
-      origin = t.origin;
-      originLabel = t.label;
+      origin = c.origin;
+      originLabel = c.label || "";
       break;
     }
-    if (t.origin === "custom") {
-      warnings.push("読み込んだ配列を使えないため、" + (def && def.kle ? "layouts/ の配列" : "行×列の格子") + "で表示します: " + mapped.reason);
-    } else {
-      warnings.push("機種定義を使えないため、行×列の格子で表示します: " + mapped.reason);
-    }
+    failed.push({ origin: c.origin, reason: mapped.reason });
   }
+  // 警告の文は、使ったもの(origin)が決まってから、まとめて作る
+  const failText = failed.map((f) => ORIGIN_NAMES[f.origin] + "を使えないため、" + ORIGIN_NAMES[origin] + "で表示します: " + f.reason);
+  warnings.unshift(...failText);
   if (layout === null) layout = gridLayout(info);
   let width = 0;
   let height = 0;
@@ -186,7 +207,7 @@ function resolveLayout(info, def, custom) {
   return { source, origin, originLabel, layout, layerNames, width, height, warnings };
 }
 
-// 「デバイス情報」に出す文
+// 「デバイス情報」の「キーの並び」に出す文(どこから来た並びか)
 function describeLayout(result) {
   const names = result.layerNames.filter((n) => n !== "");
   const nameText = names.length > 0 ? "。レイヤー名: " + names.join(", ") : "";
@@ -194,7 +215,8 @@ function describeLayout(result) {
   if (result.origin === "custom") {
     return "読み込んだ配列" + (result.originLabel ? "(" + result.originLabel + "。" : "(") + how + nameText + ")";
   }
-  if (result.source === "matrix" || result.source === "order") return "layouts/ の配列(" + how + nameText + ")";
+  if (result.origin === "firmware") return "ファームから(LAYOUT。" + how + nameText + ")";
+  if (result.origin === "file") return (result.originLabel || "layouts/ の配列") + "(" + how + nameText + ")";
   return "なし(行 × 列の格子で表示" + nameText + ")";
 }
 
