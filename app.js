@@ -268,6 +268,8 @@ function normalizeInfo(raw) {
     cfg: raw.cfg === "1",
     // レイヤー名の最大の文字数。cfg=1 のときだけある
     lname: /^[0-9]+$/.test(raw.lname || "") ? Number(raw.lname) : 0,
+    // キーの並び(LAYOUT)を持っているか。layout=1 がない古いファーム(0.5.0 まで)では false(LAYOUT を送らない)
+    layout: raw.layout === "1",
     // 1 = 保存済み、0 = 保存していない変更がある、null = 古いファーム(分からない)
     saved: raw.saved === "1" ? 1 : raw.saved === "0" ? 0 : null,
   };
@@ -440,9 +442,16 @@ function clearError() {
   els.error.textContent = "";
 }
 
+// ログに出す1行の最大の文字数。これより長い行(LAYOUT の応答など)は、先頭だけを出し、全文はブラウザのコンソールに出す
+const LOG_LINE_MAX = 200;
+
 function log(kind, text) {
   const span = document.createElement("span");
   span.className = kind;
+  if (text.length > LOG_LINE_MAX) {
+    console.log("tinykeemap log (" + text.length + " 文字):", text);
+    text = text.slice(0, LOG_LINE_MAX) + "…(全 " + text.length + " 文字。全文はブラウザのコンソールに出しました)";
+  }
   span.textContent = text + "\n";
   els.log.appendChild(span);
   while (els.log.childNodes.length > 300) els.log.removeChild(els.log.firstChild);
@@ -646,11 +655,12 @@ function renderInfo(info, rawInfo, layoutResult) {
     ["レイヤー数 (layers)", String(info.layers)],
     ["設定 (cfg)", info.cfg ? "対応" : "なし"],
     ["レイヤー名の最大の文字数 (lname)", info.cfg ? String(info.lname) : "-"],
+    ["LAYOUT コマンド (layout)", info.layout ? "対応" : "なし"],
     ["保存 (saved)", info.saved === null ? "-" : info.saved === 1 ? "保存済み" : "保存していない変更あり"],
-    ["機種定義 (配列)", describeLayout(layoutResult)],
+    ["キーの並び", describeLayout(layoutResult)],
   ];
   // 知らないキーも、将来の確認用にそのまま表示する
-  const known = new Set(["name", "proto", "fw", "keys", "rows", "cols", "layers", "cfg", "lname", "saved"]);
+  const known = new Set(["name", "proto", "fw", "keys", "rows", "cols", "layers", "cfg", "lname", "layout", "saved"]);
   for (const k of Object.keys(rawInfo)) {
     if (!known.has(k)) rows.push([k, rawInfo[k]]);
   }
@@ -812,7 +822,31 @@ function relayoutStage() {
   });
 }
 
-// INFO → 全レイヤーの DUMP を順に読んで表示する
+// ファームのキーの並び(LAYOUT。protocol.md「LAYOUT の応答」)を読んで、キーの並びの候補にする
+//   戻り値: { origin: "firmware", label: "", kle: KLE の配列 | null, error: 文 | null }
+//   ERR(古いファームの BADCMD など)・中身なし・読めない JSON は、kle を null にして、error に理由を入れる(次の候補へ)
+//   タイムアウトや切断は、ほかのコマンドと同じく、そのまま投げる
+async function readFirmwareLayout() {
+  const c = { origin: "firmware", label: "", kle: null, error: null };
+  try {
+    const resp = await request("LAYOUT");
+    if (resp.data === "") {
+      c.error = "中身がありません";
+    } else {
+      const v = JSON.parse(resp.data);
+      if (Array.isArray(v)) c.kle = v;
+      else c.error = "KLE の JSON として読めません(最も外側が配列ではありません)";
+    }
+  } catch (e) {
+    if (e instanceof ProtocolError) c.error = e.code === "BADRESP" ? e.message : "ERR " + e.code + (e.message ? " " + e.message : "");
+    else if (e instanceof SyntaxError) c.error = "JSON として読めません";
+    else throw e;
+  }
+  if (c.error) log("bad", "! ファームのキーの並び(LAYOUT)を使えません: " + c.error);
+  return c;
+}
+
+// INFO → (LAYOUT)→ 全レイヤーの DUMP を順に読んで表示する
 async function loadAll(startLayer) {
   busy = true;
   updateButtons();
@@ -823,12 +857,27 @@ async function loadAll(startLayer) {
     const rawInfoResp = await request("INFO");
     const rawInfo = parseInfoData(rawInfoResp.data);
     const info = normalizeInfo(rawInfo);
-    // 機種定義(キーの位置と幅、既定のレイヤー名)を探して、マスの並びに使う
+    // キーの並びの候補を、使う順番に並べる: 読み込んだ配列 → ファームの LAYOUT → layouts/<機種名>.json(どれもなければ格子)
     const custom = findCustomLayout(info.name);
-    const def0 = findDeviceDef(info.name);
-    const fileKle = await fetchLayoutFile(info.name); // layouts/<機種名>.json
-    const def = def0 || fileKle ? { layers: def0 ? def0.layers : [], kle: fileKle } : null;
-    const layoutResult = resolveLayout(info, def, custom);
+    const def = findDeviceDef(info.name); // 既定のレイヤー名
+    const candidates = [];
+    if (custom) candidates.push({ origin: "custom", label: custom.fileName, kle: custom.kle, error: null });
+    let firmwareUsable = false;
+    if (info.layout) {
+      const fw = await readFirmwareLayout();
+      candidates.push(fw);
+      if (fw.kle) {
+        const checked = checkKle(fw.kle, info);
+        firmwareUsable = checked.ok;
+        if (!checked.ok) log("bad", "! ファームのキーの並び(LAYOUT)を使えません: " + checked.reason);
+      }
+    }
+    // ファームの並びが使えるときは、layouts/ を読まない(layouts/ は、LAYOUT のない古いファームのため)
+    if (!firmwareUsable) {
+      const fileKle = await fetchLayoutFile(info.name);
+      if (fileKle) candidates.push({ origin: "file", label: layoutFilePath(info.name), kle: fileKle, error: null });
+    }
+    const layoutResult = resolveLayout(info, def, candidates);
     renderInfo(info, rawInfo, layoutResult);
     // レイヤー切り替え(MO(n) / TG(n) / TO(n))の一覧を、このデバイスのレイヤー数に合わせて作り直す
     setDeviceLayers(info.layers);
@@ -844,7 +893,7 @@ async function loadAll(startLayer) {
     }
 
     warnings.push(...layoutResult.warnings);
-    if (layoutResult.origin === "grid" && !(def && def.kle) && custom === null) {
+    if (layoutResult.origin === "grid" && candidates.length === 0) {
       warnings.push("この機種のキーの並びがありません。「…」の「配列を読み込む…」で、KLE ファイルを選んでください。");
     }
 
