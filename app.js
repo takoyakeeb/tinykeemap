@@ -1267,7 +1267,7 @@ function updatePreview() {
   markPicked();
 }
 
-/* ---- 設定の面(いまは LED。OLED とキーの表記は、このあと足す) ---- */
+/* ---- 設定の面(LED・OLED・キーの表記。LED と OLED は、機種が持っている設定(CFG LIST)だけ出す) ---- */
 
 // 効果の名前 → 画面の名前。ここにない名前(ファームが足したもの)は、その名前のまま出す。test は診断用なので出さない
 const LED_MODE_LABELS = { layer: "レイヤーの色", press: "押すと光る", breathe: "ゆっくり変化", off: "消灯" };
@@ -1507,95 +1507,98 @@ function buildSettings() {
   setUi.open = -1;
   const has = (name) => cfg.names.includes(name);
 
-  const sec = makeEl("section", "set-sec");
-  sec.setAttribute("aria-label", "LED");
-  const head = makeEl("div", "set-sec-head");
-  head.append(makeEl("h3", "", "LED"));
-  const reset = makeEl("button", "btn-line", "初期値に戻す");
-  reset.type = "button";
-  reset.addEventListener("click", resetLed);
-  head.append(reset);
-  sec.append(head);
-
-  // 効果(候補は CFG LIST から)
-  if (has("led_mode")) {
-    sec.append(makeEl("div", "set-label", "効果"));
-    const chips = makeEl("div", "set-chips");
-    for (const name of cfg.options.led_mode || []) {
-      if (LED_MODE_HIDDEN.has(name)) continue;
-      const b = makeEl("button", "set-chip", LED_MODE_LABELS[name] || name);
-      b.type = "button";
-      b.dataset.value = name;
-      b.addEventListener("click", () => { if (cfg.values.led_mode !== name) setCfg("led_mode", name); });
-      chips.append(b);
-      setUi.chips.push(b);
-    }
-    sec.append(chips);
-  }
-
-  // 明るさ
-  if (has("led")) sec.append(...makeRange("led", "明るさ", LED_MIN, LED_MAX, LED_MIN + "% 〜 " + LED_MAX + "%"));
-
-  // レイヤーごとの色
+  // LED: 機種が LED の設定を1つも持っていなければ(CFG LIST にない)、節ごと出さない
   const colorLayers = [];
   for (let l = 0; l < model.info.layers; l++) if (has("lcolor" + l)) colorLayers.push(l);
-  if (colorLayers.length > 0) {
-    sec.append(makeEl("div", "set-label", "レイヤーの色"));
-    const list = makeEl("div", "");
-    list.style.marginTop = "4px";
-    for (const l of colorLayers) {
-      const row = makeEl("div", "set-layer");
-      const nameEl = makeEl("div", "set-layer-name");
-      const btn = makeEl("button", "set-colorbtn");
-      btn.type = "button";
-      btn.setAttribute("aria-label", "L" + l + " の色を選ぶ");
-      btn.setAttribute("aria-haspopup", "true");
-      btn.setAttribute("aria-expanded", "false");
-      const dot = makeEl("span", "set-dot");
-      btn.append(dot, makeEl("span", "caret", "▾"));
-      btn.addEventListener("click", () => toggleLedPalette(l));
-      row.append(nameEl, btn);
-      list.append(row);
+  if (has("led_mode") || has("led") || colorLayers.length > 0) {
+    const sec = makeEl("section", "set-sec");
+    sec.setAttribute("aria-label", "LED");
+    const head = makeEl("div", "set-sec-head");
+    head.append(makeEl("h3", "", "LED"));
+    const reset = makeEl("button", "btn-line", "初期値に戻す");
+    reset.type = "button";
+    reset.addEventListener("click", resetLed);
+    head.append(reset);
+    sec.append(head);
 
-      const pal = makeEl("div", "set-pal");
-      pal.hidden = true;
-      pal.setAttribute("role", "group");
-      pal.setAttribute("aria-label", "L" + l + " の色");
-      const sws = LED_PALETTE.map((hex) => {
-        const sw = makeEl("button", "set-sw");
-        sw.type = "button";
-        sw.style.background = "#" + hex;
-        sw.setAttribute("aria-label", "#" + hex);
-        sw.dataset.hex = hex;
-        sw.addEventListener("click", () => setCfg("lcolor" + l, hex));
-        pal.append(sw);
-        return sw;
-      });
-      const hexRow = makeEl("div", "set-hex");
-      const hexLabel = makeEl("label", "", "色コード");
-      const input = document.createElement("input");
-      input.type = "text";
-      input.id = "set-hex" + l;
-      input.maxLength = 6;
-      input.spellcheck = false;
-      input.autocomplete = "off";
-      hexLabel.htmlFor = input.id;
-      input.addEventListener("input", () => {
-        const fixed = input.value.toUpperCase().replace(/[^0-9A-F]/g, "");
-        if (fixed !== input.value) input.value = fixed;
-        if (fixed.length === 6 && fixed !== cfg.values["lcolor" + l]) setCfg("lcolor" + l, fixed);
-      });
-      hexRow.append(hexLabel, makeEl("span", "hash", "#"), input);
-      pal.append(hexRow);
-      list.append(pal);
-      setUi.layers[l] = { nameEl, btn, dot, pal, sws, input };
+    // 効果(候補は CFG LIST から)
+    if (has("led_mode")) {
+      sec.append(makeEl("div", "set-label", "効果"));
+      const chips = makeEl("div", "set-chips");
+      for (const name of cfg.options.led_mode || []) {
+        if (LED_MODE_HIDDEN.has(name)) continue;
+        const b = makeEl("button", "set-chip", LED_MODE_LABELS[name] || name);
+        b.type = "button";
+        b.dataset.value = name;
+        b.addEventListener("click", () => { if (cfg.values.led_mode !== name) setCfg("led_mode", name); });
+        chips.append(b);
+        setUi.chips.push(b);
+      }
+      sec.append(chips);
     }
-    sec.append(list);
+
+    // 明るさ
+    if (has("led")) sec.append(...makeRange("led", "明るさ", LED_MIN, LED_MAX, LED_MIN + "% 〜 " + LED_MAX + "%"));
+
+    // レイヤーごとの色
+    if (colorLayers.length > 0) {
+      sec.append(makeEl("div", "set-label", "レイヤーの色"));
+      const list = makeEl("div", "");
+      list.style.marginTop = "4px";
+      for (const l of colorLayers) {
+        const row = makeEl("div", "set-layer");
+        const nameEl = makeEl("div", "set-layer-name");
+        const btn = makeEl("button", "set-colorbtn");
+        btn.type = "button";
+        btn.setAttribute("aria-label", "L" + l + " の色を選ぶ");
+        btn.setAttribute("aria-haspopup", "true");
+        btn.setAttribute("aria-expanded", "false");
+        const dot = makeEl("span", "set-dot");
+        btn.append(dot, makeEl("span", "caret", "▾"));
+        btn.addEventListener("click", () => toggleLedPalette(l));
+        row.append(nameEl, btn);
+        list.append(row);
+
+        const pal = makeEl("div", "set-pal");
+        pal.hidden = true;
+        pal.setAttribute("role", "group");
+        pal.setAttribute("aria-label", "L" + l + " の色");
+        const sws = LED_PALETTE.map((hex) => {
+          const sw = makeEl("button", "set-sw");
+          sw.type = "button";
+          sw.style.background = "#" + hex;
+          sw.setAttribute("aria-label", "#" + hex);
+          sw.dataset.hex = hex;
+          sw.addEventListener("click", () => setCfg("lcolor" + l, hex));
+          pal.append(sw);
+          return sw;
+        });
+        const hexRow = makeEl("div", "set-hex");
+        const hexLabel = makeEl("label", "", "色コード");
+        const input = document.createElement("input");
+        input.type = "text";
+        input.id = "set-hex" + l;
+        input.maxLength = 6;
+        input.spellcheck = false;
+        input.autocomplete = "off";
+        hexLabel.htmlFor = input.id;
+        input.addEventListener("input", () => {
+          const fixed = input.value.toUpperCase().replace(/[^0-9A-F]/g, "");
+          if (fixed !== input.value) input.value = fixed;
+          if (fixed.length === 6 && fixed !== cfg.values["lcolor" + l]) setCfg("lcolor" + l, fixed);
+        });
+        hexRow.append(hexLabel, makeEl("span", "hash", "#"), input);
+        pal.append(hexRow);
+        list.append(pal);
+        setUi.layers[l] = { nameEl, btn, dot, pal, sws, input };
+      }
+      sec.append(list);
+    }
+
+    els.settingsBody.append(sec);
   }
 
-  els.settingsBody.append(sec);
-
-  // OLED
+  // OLED(同じく、CFG LIST に oled も rotate もなければ、節ごと出さない)
   if (has("oled") || has("rotate")) {
     const osec = makeEl("section", "set-sec");
     osec.setAttribute("aria-label", "OLED");
