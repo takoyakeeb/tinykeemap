@@ -114,7 +114,7 @@ USB接続にWebSerialを使うため、WebSerialに対応したブラウザが�
 
 ## 対応キーボード
 
-takoyaki8 で動作を確認しています。[通信プロトコル](docs/protocol.md)(`proto=1`)に対応したファームなら、他の機種でも使えます。キー数・行と列・レイヤー数は、接続時にキーボードから取得します。キーの並びは、ファームが `LAYOUT` で返します(通信プロトコルの「LAYOUT の応答」)。返さないファームでは、「配列を読み込む…」を使います。
+takoyaki8 で動作を確認しています。[通信プロトコル](https://github.com/takoyakeeb/tinykee/blob/main/docs/protocol.md)(`proto=1`)に対応したファームなら、他の機種でも使えます。キー数・行と列・レイヤー数は、接続時にキーボードから取得します。キーの並びは、ファームが `LAYOUT` で返します(通信プロトコルの「LAYOUT の応答」)。返さないファームでは、「配列を読み込む…」を使います。
 
 修飾キー付きのキー、レイヤー切り替えキー、次・前のレイヤー、設定の面、レイヤー名の編集、キーボードからのキーの並びの受け取りは、ファームが対応している場合だけ使えます。対応していないファームは、そのキーの設定をエラーで断ります。
 
@@ -136,12 +136,11 @@ python3 -m http.server
 | `devices.js` | KLE の読み取り、キーの並びの選び方(読み込んだ配列 → キーボードの `LAYOUT` → `layouts/` → 格子)、既定のレイヤー名(表示用) |
 | `layouts/` | `LAYOUT` に対応していない古いファーム用のキーの並び(KLE の JSON。`<機種名>.json`)。新しい機種のファイルは足しません |
 | `style.css` | 見た目 |
-| `docs/protocol.md` | 通信プロトコルの仕様(仕様の正) |
 | `LICENSE` | ライセンス(MIT) |
 
 ## 通信プロトコル
 
-USBシリアル(CDC)上の、1行1コマンドのテキストプロトコルです。詳しくは [docs/protocol.md](docs/protocol.md) を見てください。自分のキーボードのファームをこのプロトコルに合わせれば、このツールで設定できます。
+USBシリアル(CDC)上の、1行1コマンドのテキストプロトコルです。仕様は、ファームウェア [tinykee](https://github.com/takoyakeeb/tinykee) のリポジトリの [docs/protocol.md](https://github.com/takoyakeeb/tinykee/blob/main/docs/protocol.md) にあります。自分のキーボードのファームをこのプロトコルに合わせれば、このツールで設定できます。
 
 ## ライセンス
 

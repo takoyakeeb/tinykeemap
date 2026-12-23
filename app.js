@@ -1,5 +1,5 @@
 // tinykeemap (キーマップの表示・変更・保存)
-// 仕様: docs/protocol.md (Draft v1, proto=1)
+// 仕様: tinykee の docs/protocol.md (Draft v1, proto=1) https://github.com/takoyakeeb/tinykee
 // keycode の名前の表・入力の解釈は keycodes.js(先に読み込む)
 //
 // 構成(上から順に、下の層は上の層を知らない):

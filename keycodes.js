@@ -1,17 +1,17 @@
 // tinykeemap: keycode の名前の表(表示と入力の補助用)
 //
 // ・ここにある名前(KC_A など)は、画面に表示したり、入力しやすくしたりするためだけに使う。
-//   デバイスとの通信(docs/protocol.md)では、名前は使わず、16進の値だけを送る。
+//   デバイスとの通信(tinykee の docs/protocol.md)では、名前は使わず、16進の値だけを送る。
 //   なので、名前が間違っていても通信は壊れない。
 // ・値と名前は、QMK の基本キーコードに合わせてある(下位8bitは USB HID の Usage ID)。
 // ・この表にあるのは、0x0000 / 0x0001 / 0x0004〜0x00A4 / 0x00E0〜0x00E7(修飾キー単体)。
 //   修飾キー付き(LSFT(KC_A) など)とレイヤー切り替え(MO・TG・TO)は、ツールもファームも対応済み。
 //   どちらも表には入れず、下のコードで扱う(次の2項目)。
-//   docs/protocol.md で未定義の種類(DF / TT / LT など)は、仕様に値を決めて、ファームが対応してから足す。
-// ・レイヤー切り替え(MO(n) / TG(n) / TO(n))は、表には入れていない。値が決まっている(docs/protocol.md §2)ので、
+//   protocol.md で未定義の種類(DF / TT / LT など)は、仕様に値を決めて、ファームが対応してから足す。
+// ・レイヤー切り替え(MO(n) / TG(n) / TO(n))は、表には入れていない。値が決まっている(protocol.md §2)ので、
 //   デバイスのレイヤー数(INFO の layers)に合わせて、下の「レイヤー切り替えの keycode」の部分で一覧を作る。
 // ・修飾キー付き(Shift+A など)も、表には入れていない。入力欄に LSFT(KC_A) / S(KC_A) / LCTL(LSFT(KC_A)) の形で
-//   書くか、16進(0x0204)で入力する。値は docs/protocol.md §2(下位8bit=基本キー、ビット8〜12=修飾キー)。
+//   書くか、16進(0x0204)で入力する。値は protocol.md §2(下位8bit=基本キー、ビット8〜12=修飾キー)。
 // ・表にない値でも、16進で入力すればデバイスへ送れる。対応していなければ、デバイスが ERR BADARG を返す。
 
 "use strict";
@@ -206,7 +206,7 @@ const KEYCODE_ROWS = [
   [0x00E5, "KC_RIGHT_SHIFT", "KC_RSFT", "右 Shift", "modifier"],
   [0x00E6, "KC_RIGHT_ALT", "KC_RALT", "右 Alt", "modifier"],
   [0x00E7, "KC_RIGHT_GUI", "KC_RGUI", "右 GUI", "modifier"],
-  // 次・前のレイヤー(takoyakeeb 独自。docs/protocol.md §2。fw 0.5.0 以降)。「キー」の一覧には出さず、「レイヤー切り替え」で選ぶ
+  // 次・前のレイヤー(takoyakeeb 独自。protocol.md §2。fw 0.5.0 以降)。「キー」の一覧には出さず、「レイヤー切り替え」で選ぶ
   [0x7E00, "LAYER_NEXT", "", "次のレイヤー", "layer"],
   [0x7E01, "LAYER_PREV", "", "前のレイヤー", "layer"],
 ];
@@ -221,7 +221,7 @@ for (const k of KEYCODES) {
 
 /* ---- レイヤー切り替えの keycode (MO(n) / TG(n) / TO(n)) ---- */
 
-// 値は QMK の現行の値(docs/protocol.md §2)。下位 5bit がレイヤー番号 n で、上の部分が種類
+// 値は QMK の現行の値(protocol.md §2)。下位 5bit がレイヤー番号 n で、上の部分が種類
 //   TO(n) = 0x5200 + n、MO(n) = 0x5220 + n、TG(n) = 0x5260 + n
 const LAYER_KEY_MASK = 0x001f;
 const LAYER_KEY_MAX = 31; // 5bit で表せる最大のレイヤー番号
@@ -294,7 +294,7 @@ function layerKeycodes() {
 
 /* ---- 修飾キー付きの keycode (LSFT(KC_A) など) ---- */
 
-// 値は docs/protocol.md §2。下位 8bit が基本キー(0x0004〜0x00A4)で、ビット 8〜11 が Ctrl / Shift / Alt / GUI、
+// 値は protocol.md §2。下位 8bit が基本キー(0x0004〜0x00A4)で、ビット 8〜11 が Ctrl / Shift / Alt / GUI、
 // ビット 12(0x1000)が「右側」(立っていると、修飾キーはすべて右側。左右は混ぜられない)
 const MOD_RIGHT_BIT = 0x1000;
 const MOD_BITS_MASK = 0x0f00;
